@@ -97,6 +97,17 @@ final class TileView: NSView {
         currentAnimator.pauseIdleAnimation(tile: currentTileLayers())
         frontLayer.removeAllAnimations()
         backLayer.removeAllAnimations()
+        // Unconditionally restore normal CALayer timing. Ken Burns'
+        // pauseIdleAnimation may have left speed/timeOffset/beginTime in a
+        // frozen state; if we're switching away from it while paused, its
+        // own resumeIdleAnimation never runs, so the next animator's
+        // animations on this layer would otherwise never visibly play.
+        frontLayer.speed = 1
+        frontLayer.timeOffset = 0
+        frontLayer.beginTime = 0
+        backLayer.speed = 1
+        backLayer.timeOffset = 0
+        backLayer.beginTime = 0
         frontLayer.transform = CATransform3DIdentity
         backLayer.transform = CATransform3DIdentity
         frontLayer.setAffineTransform(.identity)
