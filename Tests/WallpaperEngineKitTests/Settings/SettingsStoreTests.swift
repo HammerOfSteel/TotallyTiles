@@ -38,4 +38,26 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(reloadedStore.settings.transitionStyle, .slide)
         XCTAssertFalse(reloadedStore.settings.pauseOnBattery)
     }
+
+    func testWallpaperModeDefaultsToMasonryGridAndRoundTrips() throws {
+        let store = SettingsStore(fileURL: tempFileURL)
+        XCTAssertEqual(store.settings.wallpaperMode, .masonryGrid)
+
+        store.update { $0.wallpaperMode = .vintagePrints }
+        try store.save()
+
+        let reloadedStore = SettingsStore(fileURL: tempFileURL)
+        XCTAssertEqual(reloadedStore.settings.wallpaperMode, .vintagePrints)
+    }
+
+    func testVintagePrintsSettingsDefaultsAndRoundTrips() throws {
+        let store = SettingsStore(fileURL: tempFileURL)
+        XCTAssertEqual(store.settings.vintagePrints, VintagePrintsSettings.default)
+
+        store.update { $0.vintagePrints.sceneDurationSeconds = 30.0 }
+        try store.save()
+
+        let reloadedStore = SettingsStore(fileURL: tempFileURL)
+        XCTAssertEqual(reloadedStore.settings.vintagePrints.sceneDurationSeconds, 30.0, accuracy: 0.01)
+    }
 }

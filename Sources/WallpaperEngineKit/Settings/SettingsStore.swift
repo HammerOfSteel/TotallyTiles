@@ -15,6 +15,8 @@ public struct PersistedSettings: Codable, Equatable {
     public var autoMasonryColumnCount: Int
     public var transitionStyle: TransitionStyle
     public var timing: TimingSettings
+    public var wallpaperMode: WallpaperMode
+    public var vintagePrints: VintagePrintsSettings
     public var pauseOnBattery: Bool
     public var pauseWhenNotVisible: Bool
     public var launchAtLogin: Bool
@@ -27,6 +29,8 @@ public struct PersistedSettings: Codable, Equatable {
         autoMasonryColumnCount: 4,
         transitionStyle: .crossfade,
         timing: .default,
+        wallpaperMode: .masonryGrid,
+        vintagePrints: .default,
         pauseOnBattery: true,
         pauseWhenNotVisible: true,
         launchAtLogin: false

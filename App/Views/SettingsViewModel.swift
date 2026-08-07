@@ -58,6 +58,14 @@ final class SettingsViewModel: ObservableObject {
         mutate { $0.transitionStyle = style }
     }
 
+    func setWallpaperMode(_ mode: WallpaperMode) {
+        mutate { $0.wallpaperMode = mode }
+    }
+
+    func setVintagePrintsSettings(_ settings: VintagePrintsSettings) {
+        mutate { $0.vintagePrints = settings }
+    }
+
     func setTiming(_ timing: TimingSettings) {
         mutate { $0.timing = timing }
     }

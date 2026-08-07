@@ -6,5 +6,4 @@ public enum TransitionStyle: String, Codable, CaseIterable {
     case slide
     case kenBurns
     case blurDissolve
-    case vintagePrints
 }

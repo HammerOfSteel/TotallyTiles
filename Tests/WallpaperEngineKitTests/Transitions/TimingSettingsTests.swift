@@ -27,9 +27,9 @@ final class TimingSettingsTests: XCTestCase {
         }
     }
 
-    func testTransitionStyleHasFiveCases() {
-        XCTAssertEqual(TransitionStyle.allCases.count, 5)
+    func testTransitionStyleHasFourCases() {
+        XCTAssertEqual(TransitionStyle.allCases.count, 4)
         XCTAssertEqual(TransitionStyle.crossfade.rawValue, "crossfade")
-        XCTAssertEqual(TransitionStyle.vintagePrints.rawValue, "vintagePrints")
+        XCTAssertEqual(TransitionStyle.blurDissolve.rawValue, "blurDissolve")
     }
 }

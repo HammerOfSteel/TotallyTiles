@@ -11,6 +11,10 @@ final class DesktopWindowController: TileSchedulerDelegate {
     private var folderWatcher: FolderWatcher?
     private var loadedCollectionID: UUID?
     private var screenParametersObserver: NSObjectProtocol?
+    private lazy var vintagePrintsController = VintagePrintsSceneController(
+        pool: pool,
+        settings: settingsStore.settings.vintagePrints
+    )
     private lazy var powerVisibilityObserver = PowerVisibilityObserver(
         powerStateProvider: NSWorkspacePowerStateProvider(),
         pauseOnBattery: settingsStore.settings.pauseOnBattery,
@@ -57,30 +61,37 @@ final class DesktopWindowController: TileSchedulerDelegate {
     }
 
     func setPaused(_ paused: Bool) {
-        if paused {
-            scheduler?.stop()
-        } else {
-            startScheduler()
-        }
-        for tileViews in tileViewsByWindow {
-            for tileView in tileViews.values {
-                tileView.setIdleAnimationPaused(paused)
+        switch settingsStore.settings.wallpaperMode {
+        case .masonryGrid:
+            if paused {
+                scheduler?.stop()
+            } else {
+                startScheduler()
             }
+            for tileViews in tileViewsByWindow {
+                for tileView in tileViews.values {
+                    tileView.setIdleAnimationPaused(paused)
+                }
+            }
+        case .vintagePrints:
+            vintagePrintsController.setPaused(paused)
         }
     }
 
     /// Tears down existing desktop windows and creates one borderless,
-    /// click-through window per connected screen, each hosting an identical
-    /// mirrored set of TileViews positioned via the active layout preset.
+    /// click-through window per connected screen. In Masonry Grid mode each
+    /// window hosts an identical mirrored set of TileViews positioned via
+    /// the active layout preset; in Vintage Prints mode each window instead
+    /// hosts one full-screen VintagePrintsSceneView, all driven by a single
+    /// shared VintagePrintsSceneController so every screen mirrors the same
+    /// scene.
     func rebuildWindows() {
         windows.forEach { $0.orderOut(nil) }
         windows.removeAll()
         tileViewsByWindow.removeAll()
+        vintagePrintsController.stop()
 
-        let preset = LayoutPresets.all.first { $0.id == settingsStore.settings.activeLayoutPresetID }
-            ?? LayoutPresets.classicMasonry
-
-        for screen in NSScreen.screens {
+        func makeWindow(for screen: NSScreen) -> NSWindow {
             let window = NSWindow(
                 contentRect: screen.frame,
                 styleMask: [.borderless],
@@ -103,21 +114,45 @@ final class DesktopWindowController: TileSchedulerDelegate {
             window.collectionBehavior = [.canJoinAllSpaces, .stationary]
             window.backgroundColor = .black
             window.isOpaque = true
+            return window
+        }
 
-            let rects = GridGeometry.resolve(preset: preset, screenSize: screen.frame.size)
-            let contentView = NSView(frame: screen.frame)
-            var tileViews: [String: TileView] = [:]
-            for (index, rect) in rects.enumerated() {
-                let tileID = "tile-\(index)"
-                let tileView = TileView(frame: rect)
-                contentView.addSubview(tileView)
-                tileViews[tileID] = tileView
+        switch settingsStore.settings.wallpaperMode {
+        case .masonryGrid:
+            let preset = LayoutPresets.all.first { $0.id == settingsStore.settings.activeLayoutPresetID }
+                ?? LayoutPresets.classicMasonry
+
+            for screen in NSScreen.screens {
+                let window = makeWindow(for: screen)
+                let rects = GridGeometry.resolve(preset: preset, screenSize: screen.frame.size)
+                let contentView = NSView(frame: screen.frame)
+                var tileViews: [String: TileView] = [:]
+                for (index, rect) in rects.enumerated() {
+                    let tileID = "tile-\(index)"
+                    let tileView = TileView(frame: rect)
+                    contentView.addSubview(tileView)
+                    tileViews[tileID] = tileView
+                }
+                window.contentView = contentView
+                window.orderFrontRegardless()
+
+                windows.append(window)
+                tileViewsByWindow.append(tileViews)
             }
-            window.contentView = contentView
-            window.orderFrontRegardless()
 
-            windows.append(window)
-            tileViewsByWindow.append(tileViews)
+        case .vintagePrints:
+            var sceneViews: [VintagePrintsSceneView] = []
+            for screen in NSScreen.screens {
+                let window = makeWindow(for: screen)
+                let sceneView = VintagePrintsSceneView(frame: NSRect(origin: .zero, size: screen.frame.size))
+                window.contentView = sceneView
+                window.orderFrontRegardless()
+
+                windows.append(window)
+                sceneViews.append(sceneView)
+            }
+            vintagePrintsController.updateSettings(settingsStore.settings.vintagePrints)
+            vintagePrintsController.start(sceneViews: sceneViews)
         }
     }
 
@@ -205,23 +240,34 @@ final class DesktopWindowController: TileSchedulerDelegate {
     }
 
     /// Called by MainWindowView whenever settings change so layout/transition/
-    /// timing/collection/power-saving edits apply immediately rather than
-    /// only on next launch.
+    /// timing/collection/power-saving/wallpaper-mode edits apply immediately
+    /// rather than only on next launch.
     func settingsDidChange() {
         if settingsStore.settings.activeCollectionID != loadedCollectionID {
             loadActiveCollectionIntoPool()
         }
 
-        let activeTileIDs = tileViewsByWindow.first.map { Array($0.keys) } ?? []
-        let currentPresetStillApplies = activeTileIDs.count == GridGeometry.resolve(
-            preset: LayoutPresets.all.first { $0.id == settingsStore.settings.activeLayoutPresetID } ?? LayoutPresets.classicMasonry,
-            screenSize: windows.first?.frame.size ?? .zero
-        ).count
-        if !currentPresetStillApplies {
-            rebuildWindows()
-            startScheduler()
+        switch settingsStore.settings.wallpaperMode {
+        case .masonryGrid:
+            let activeTileIDs = tileViewsByWindow.first.map { Array($0.keys) } ?? []
+            let currentPresetStillApplies = !tileViewsByWindow.isEmpty && activeTileIDs.count == GridGeometry.resolve(
+                preset: LayoutPresets.all.first { $0.id == settingsStore.settings.activeLayoutPresetID } ?? LayoutPresets.classicMasonry,
+                screenSize: windows.first?.frame.size ?? .zero
+            ).count
+            if !currentPresetStillApplies {
+                rebuildWindows()
+                startScheduler()
+            }
+            scheduler?.updateTiming(settingsStore.settings.timing)
+        case .vintagePrints:
+            if tileViewsByWindow.isEmpty == false || windows.isEmpty {
+                // Was in Masonry Grid mode (or has no windows yet); rebuild
+                // into the Vintage Prints scene windows.
+                rebuildWindows()
+            }
+            vintagePrintsController.updateSettings(settingsStore.settings.vintagePrints)
         }
-        scheduler?.updateTiming(settingsStore.settings.timing)
+
         powerVisibilityObserver.updateSettings(
             pauseOnBattery: settingsStore.settings.pauseOnBattery,
             pauseWhenNotVisible: settingsStore.settings.pauseWhenNotVisible

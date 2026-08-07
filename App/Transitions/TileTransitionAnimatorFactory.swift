@@ -2,7 +2,7 @@
 import WallpaperEngineKit
 
 /// Resolves a `TransitionStyle` to its concrete `TileTransitionAnimator`.
-/// This is the only place that needs to change when a 6th style is added.
+/// This is the only place that needs to change when a new style is added.
 enum TileTransitionAnimatorFactory {
     static func makeAnimator(for style: TransitionStyle) -> TileTransitionAnimator {
         switch style {
@@ -14,8 +14,6 @@ enum TileTransitionAnimatorFactory {
             return KenBurnsAnimator()
         case .blurDissolve:
             return BlurDissolveAnimator()
-        case .vintagePrints:
-            return VintagePrintsAnimator()
         }
     }
 }

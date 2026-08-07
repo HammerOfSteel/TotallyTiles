@@ -17,7 +17,6 @@ struct TransitionsView: View {
                 Text("Shifting Tiles").tag(TransitionStyle.slide)
                 Text("Zoom / Ken Burns").tag(TransitionStyle.kenBurns)
                 Text("Blur Dissolve").tag(TransitionStyle.blurDissolve)
-                Text("Vintage Prints").tag(TransitionStyle.vintagePrints)
             }
             .pickerStyle(.segmented)
 
