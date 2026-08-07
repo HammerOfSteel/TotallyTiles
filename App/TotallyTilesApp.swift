@@ -3,9 +3,11 @@ import SwiftUI
 
 @main
 struct TotallyTilesApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+
     var body: some Scene {
         WindowGroup {
-            Text("TotallyTiles")
+            MainWindowView(settingsStore: appDelegate.settingsStore)
         }
     }
 }
