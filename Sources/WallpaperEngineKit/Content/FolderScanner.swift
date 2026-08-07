@@ -14,6 +14,8 @@ public enum FolderScanner {
 
         var assets: [ImageAsset] = []
         for case let fileURL as URL in enumerator {
+            guard let resourceValues = try? fileURL.resourceValues(forKeys: [.isRegularFileKey]),
+                  resourceValues.isRegularFile == true else { continue }
             guard supportedExtensions.contains(fileURL.pathExtension.lowercased()) else { continue }
             assets.append(ImageAsset(id: fileURL.path, url: fileURL))
         }

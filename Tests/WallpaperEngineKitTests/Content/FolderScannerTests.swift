@@ -35,4 +35,17 @@ final class FolderScannerTests: XCTestCase {
         let assets = FolderScanner.scan(rootURL: tempDir)
         XCTAssertTrue(assets.isEmpty)
     }
+
+    func testScanExcludesDirectoriesNamedLikeImages() throws {
+        try FileManager.default.createDirectory(
+            at: tempDir.appendingPathComponent("fake.jpg"),
+            withIntermediateDirectories: true
+        )
+        try touch("real.jpg")
+
+        let assets = FolderScanner.scan(rootURL: tempDir)
+        let names = Set(assets.map { $0.url.lastPathComponent })
+        XCTAssertEqual(names, ["real.jpg"])
+        XCTAssertFalse(names.contains("fake.jpg"))
+    }
 }
