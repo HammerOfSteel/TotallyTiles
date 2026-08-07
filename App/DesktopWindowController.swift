@@ -139,6 +139,32 @@ final class DesktopWindowController: TileSchedulerDelegate {
         group.notify(queue: .main) { completion(anySucceeded) }
     }
 
+    /// Renders the first desktop window's content view into an NSImage for
+    /// the SwiftUI live preview to mirror, avoiding a second live rendering
+    /// pipeline duplicated from the real desktop windows.
+    func snapshotImage() -> NSImage? {
+        guard let contentView = windows.first?.contentView else { return nil }
+        guard let bitmapRep = contentView.bitmapImageRepForCachingDisplay(in: contentView.bounds) else { return nil }
+        contentView.cacheDisplay(in: contentView.bounds, to: bitmapRep)
+        let image = NSImage(size: contentView.bounds.size)
+        image.addRepresentation(bitmapRep)
+        return image
+    }
+
+    /// Called by MainWindowView whenever settings change so layout/transition/
+    /// timing edits apply immediately rather than only on next launch.
+    func settingsDidChange() {
+        let activeTileIDs = tileViewsByWindow.first.map { Array($0.keys) } ?? []
+        let currentPresetStillApplies = activeTileIDs.count == GridGeometry.resolve(
+            preset: LayoutPresets.all.first { $0.id == settingsStore.settings.activeLayoutPresetID } ?? LayoutPresets.classicMasonry,
+            screenSize: windows.first?.frame.size ?? .zero
+        ).count
+        if !currentPresetStillApplies {
+            rebuildWindows()
+        }
+        scheduler?.updateTiming(settingsStore.settings.timing)
+    }
+
     func tileScheduler(_ scheduler: TileScheduler, tileID: String, shouldSwapTo asset: ImageAsset) {
         let style = settingsStore.settings.transitionStyle
         let duration = settingsStore.settings.timing.effectiveFadeDuration()
