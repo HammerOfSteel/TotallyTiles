@@ -9,6 +9,7 @@ final class DesktopWindowController: TileSchedulerDelegate {
     private let pool = ImagePool()
     private var scheduler: TileScheduler?
     private var folderWatcher: FolderWatcher?
+    private var loadedCollectionID: UUID?
     private lazy var powerVisibilityObserver = PowerVisibilityObserver(
         powerStateProvider: NSWorkspacePowerStateProvider(),
         pauseOnBattery: settingsStore.settings.pauseOnBattery,
@@ -87,23 +88,40 @@ final class DesktopWindowController: TileSchedulerDelegate {
     }
 
     private func loadActiveCollectionIntoPool() {
+        folderWatcher?.stop()
+        folderWatcher = nil
+
         guard let activeID = settingsStore.settings.activeCollectionID,
               let collection = settingsStore.settings.collections.first(where: { $0.id == activeID }),
               let resolved = CollectionBookmark.resolve(collection.bookmarkData)
-        else { return }
+        else {
+            loadedCollectionID = nil
+            return
+        }
+        loadedCollectionID = activeID
 
+        // Reset the pool's contents to exactly the newly-scanned folder so a
+        // collection switch doesn't leave stale assets from the prior one.
+        for stale in pool.assets {
+            pool.remove(url: stale.url)
+        }
         for asset in FolderScanner.scan(rootURL: resolved.url) {
             pool.add(asset)
         }
 
         let watcher = FolderWatcher(rootURL: resolved.url) { [weak self] freshAssets in
-            guard let self else { return }
-            let freshURLs = Set(freshAssets.map(\.url))
-            for existing in self.pool.assets where !freshURLs.contains(existing.url) {
-                self.pool.remove(url: existing.url)
-            }
-            for asset in freshAssets {
-                self.pool.add(asset)
+            // FolderWatcher's DispatchSource callback fires on a background
+            // queue; ImagePool documents single-writer/main-queue access, so
+            // hop to main before mutating it.
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let freshURLs = Set(freshAssets.map(\.url))
+                for existing in self.pool.assets where !freshURLs.contains(existing.url) {
+                    self.pool.remove(url: existing.url)
+                }
+                for asset in freshAssets {
+                    self.pool.add(asset)
+                }
             }
         }
         watcher.start()
@@ -111,6 +129,7 @@ final class DesktopWindowController: TileSchedulerDelegate {
     }
 
     private func startScheduler() {
+        scheduler?.stop()
         let tileIDs = tileViewsByWindow.first.map { Array($0.keys) } ?? []
         guard !tileIDs.isEmpty else { return }
         let scheduler = TileScheduler(
@@ -152,8 +171,13 @@ final class DesktopWindowController: TileSchedulerDelegate {
     }
 
     /// Called by MainWindowView whenever settings change so layout/transition/
-    /// timing edits apply immediately rather than only on next launch.
+    /// timing/collection/power-saving edits apply immediately rather than
+    /// only on next launch.
     func settingsDidChange() {
+        if settingsStore.settings.activeCollectionID != loadedCollectionID {
+            loadActiveCollectionIntoPool()
+        }
+
         let activeTileIDs = tileViewsByWindow.first.map { Array($0.keys) } ?? []
         let currentPresetStillApplies = activeTileIDs.count == GridGeometry.resolve(
             preset: LayoutPresets.all.first { $0.id == settingsStore.settings.activeLayoutPresetID } ?? LayoutPresets.classicMasonry,
@@ -161,8 +185,13 @@ final class DesktopWindowController: TileSchedulerDelegate {
         ).count
         if !currentPresetStillApplies {
             rebuildWindows()
+            startScheduler()
         }
         scheduler?.updateTiming(settingsStore.settings.timing)
+        powerVisibilityObserver.updateSettings(
+            pauseOnBattery: settingsStore.settings.pauseOnBattery,
+            pauseWhenNotVisible: settingsStore.settings.pauseWhenNotVisible
+        )
     }
 
     func tileScheduler(_ scheduler: TileScheduler, tileID: String, shouldSwapTo asset: ImageAsset) {
