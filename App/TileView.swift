@@ -2,21 +2,31 @@
 import AppKit
 import WallpaperEngineKit
 
-/// A single masonry tile: two image-backed CALayers (front/back). Swapping
-/// promotes the back layer to front via an opacity crossfade, mirroring the
-/// reference implementation's front/back swap technique.
+/// A single masonry tile. Owns the CALayers a `TileTransitionAnimator` draws
+/// into (front/back/peek) and delegates the actual swap animation to
+/// whichever animator the active `TransitionStyle` resolves to, via
+/// `TileTransitionAnimatorFactory`.
 final class TileView: NSView {
     private let frontLayer = CALayer()
     private let backLayer = CALayer()
+    private let peekLayer = CALayer()
     private var pendingImage: CGImage?
+    private var currentImage: CGImage?
+    private var currentStyle: TransitionStyle?
+    private var currentAnimator: TileTransitionAnimator = CrossfadeAnimator()
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
         layer?.masksToBounds = true
+        peekLayer.contentsGravity = .resizeAspectFill
         backLayer.contentsGravity = .resizeAspectFill
         frontLayer.contentsGravity = .resizeAspectFill
         backLayer.opacity = 0
+        peekLayer.opacity = 0
+        // peekLayer is added first so it renders behind back/front, which
+        // matches the layer stacking Vintage Prints relies on.
+        layer?.addSublayer(peekLayer)
         layer?.addSublayer(backLayer)
         layer?.addSublayer(frontLayer)
     }
@@ -27,8 +37,13 @@ final class TileView: NSView {
 
     override func layout() {
         super.layout()
+        // Full-bleed by default; animators that need a different frame
+        // (Vintage Prints' inset border) re-apply their own frame on every
+        // swap, so this default only matters right after a resize before
+        // the next swap happens.
         frontLayer.frame = bounds
         backLayer.frame = bounds
+        peekLayer.frame = bounds
     }
 
     /// Loads the image data off the main thread and stashes the decoded
@@ -44,30 +59,65 @@ final class TileView: NSView {
         }
     }
 
-    func swap(to url: URL, style: TransitionStyle, duration: TimeInterval) {
+    func swap(to url: URL, style: TransitionStyle, duration: TimeInterval, estimatedIdleDuration: TimeInterval) {
         guard let image = pendingImage else { return }
         pendingImage = nil
-        backLayer.contents = image
-        backLayer.opacity = 0
 
-        CATransaction.begin()
-        CATransaction.setAnimationDuration(duration)
-        CATransaction.setCompletionBlock { [weak self] in
-            guard let self else { return }
-            // Promote back->front with implicit animations disabled: these
-            // values are already visually correct (backLayer is at opacity 1,
-            // frontLayer at opacity 0) from the crossfade that just finished,
-            // so re-applying them under a default (animated) transaction
-            // would replay a second, unwanted ease animation and glitch.
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            self.frontLayer.contents = image
-            self.frontLayer.opacity = 1
-            self.backLayer.opacity = 0
-            CATransaction.commit()
+        if style != currentStyle {
+            resetLayerAppearanceForStyleChange()
+            currentAnimator = TileTransitionAnimatorFactory.makeAnimator(for: style)
+            currentStyle = style
         }
-        backLayer.opacity = 1
-        frontLayer.opacity = 0
-        CATransaction.commit()
+
+        let oldImage = currentImage
+        currentImage = image
+        currentAnimator.beginTransition(tile: currentTileLayers(), from: oldImage, to: image, duration: duration) { [weak self] in
+            guard let self else { return }
+            self.currentAnimator.beginIdleAnimation(tile: self.currentTileLayers(), estimatedDuration: estimatedIdleDuration)
+        }
+    }
+
+    /// Freezes or resumes the active style's idle animation (a no-op for
+    /// every style except Ken Burns). Called by `DesktopWindowController`
+    /// alongside pausing/resuming the swap scheduler.
+    func setIdleAnimationPaused(_ paused: Bool) {
+        let tile = currentTileLayers()
+        if paused {
+            currentAnimator.pauseIdleAnimation(tile: tile)
+        } else {
+            currentAnimator.resumeIdleAnimation(tile: tile)
+        }
+    }
+
+    /// Clears any previous style's layer customization (Vintage Prints'
+    /// white border/inset/rotation, Ken Burns' idle pan/zoom transform, Blur
+    /// Dissolve's filters) so a newly-selected style starts from a clean,
+    /// full-bleed state instead of inheriting stale appearance.
+    private func resetLayerAppearanceForStyleChange() {
+        currentAnimator.pauseIdleAnimation(tile: currentTileLayers())
+        frontLayer.removeAllAnimations()
+        backLayer.removeAllAnimations()
+        frontLayer.transform = CATransform3DIdentity
+        backLayer.transform = CATransform3DIdentity
+        frontLayer.setAffineTransform(.identity)
+        backLayer.setAffineTransform(.identity)
+        frontLayer.filters = nil
+        backLayer.filters = nil
+        peekLayer.opacity = 0
+        peekLayer.filters = nil
+        layer?.backgroundColor = nil
+        frontLayer.frame = bounds
+        backLayer.frame = bounds
+        peekLayer.frame = bounds
+    }
+
+    private func currentTileLayers() -> TileLayers {
+        TileLayers(
+            containerLayer: layer ?? CALayer(),
+            frontLayer: frontLayer,
+            backLayer: backLayer,
+            peekLayer: peekLayer,
+            bounds: bounds
+        )
     }
 }
