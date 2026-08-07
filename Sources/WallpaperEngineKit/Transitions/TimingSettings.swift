@@ -43,4 +43,13 @@ public struct TimingSettings: Codable, Equatable {
         let raw = Double.random(in: swapIntervalMinSeconds...swapIntervalMaxSeconds)
         return raw / animationSpeedMultiplier
     }
+
+    /// The configured max swap interval after applying the global speed
+    /// multiplier. Used as a safe upper-bound duration for continuously-
+    /// animating transition styles (Ken Burns) so their idle animation
+    /// covers at least as long as a tile is likely to sit before its next
+    /// swap.
+    public func effectiveMaxSwapInterval() -> Double {
+        swapIntervalMaxSeconds / animationSpeedMultiplier
+    }
 }
