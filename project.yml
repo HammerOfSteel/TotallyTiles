@@ -1,0 +1,27 @@
+# project.yml
+name: TotallyTiles
+options:
+  bundleIdPrefix: com.hammerofsteel
+  deploymentTarget:
+    macOS: "13.0"
+packages:
+  WallpaperEngineKit:
+    path: .
+targets:
+  TotallyTiles:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+    dependencies:
+      - package: WallpaperEngineKit
+    settings:
+      base:
+        MACOSX_DEPLOYMENT_TARGET: "13.0"
+        PRODUCT_BUNDLE_IDENTIFIER: com.hammerofsteel.totallytiles
+        INFOPLIST_KEY_LSUIElement: NO
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: TotallyTiles
+        LSApplicationCategoryType: public.app-category.utilities
