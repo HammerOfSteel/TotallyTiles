@@ -21,6 +21,7 @@ public final class FolderWatcher {
         guard !isWatching else { return }
         fileDescriptor = open(rootURL.path, O_EVTONLY)
         guard fileDescriptor >= 0 else { return }
+        let fd = fileDescriptor  // capture by value for the cancel handler
 
         let source = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: fileDescriptor,
@@ -32,10 +33,8 @@ public final class FolderWatcher {
             let assets = FolderScanner.scan(rootURL: self.rootURL)
             self.onChange(assets)
         }
-        source.setCancelHandler { [weak self] in
-            guard let self, self.fileDescriptor >= 0 else { return }
-            close(self.fileDescriptor)
-            self.fileDescriptor = -1
+        source.setCancelHandler {
+            close(fd)
         }
         source.resume()
         self.source = source
@@ -47,5 +46,9 @@ public final class FolderWatcher {
         source?.cancel()
         source = nil
         isWatching = false
+    }
+
+    deinit {
+        stop()
     }
 }
