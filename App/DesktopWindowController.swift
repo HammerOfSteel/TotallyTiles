@@ -62,6 +62,11 @@ final class DesktopWindowController: TileSchedulerDelegate {
         } else {
             startScheduler()
         }
+        for tileViews in tileViewsByWindow {
+            for tileView in tileViews.values {
+                tileView.setIdleAnimationPaused(paused)
+            }
+        }
     }
 
     /// Tears down existing desktop windows and creates one borderless,
@@ -226,8 +231,9 @@ final class DesktopWindowController: TileSchedulerDelegate {
     func tileScheduler(_ scheduler: TileScheduler, tileID: String, shouldSwapTo asset: ImageAsset) {
         let style = settingsStore.settings.transitionStyle
         let duration = settingsStore.settings.timing.effectiveFadeDuration()
+        let estimatedIdleDuration = settingsStore.settings.timing.effectiveMaxSwapInterval()
         for tileViews in tileViewsByWindow {
-            tileViews[tileID]?.swap(to: asset.url, style: style, duration: duration)
+            tileViews[tileID]?.swap(to: asset.url, style: style, duration: duration, estimatedIdleDuration: estimatedIdleDuration)
         }
     }
 }
