@@ -83,6 +83,16 @@ final class DesktopWindowController: TileSchedulerDelegate {
                 defer: false,
                 screen: screen
             )
+            // AppKit's NSWindow(contentRect:screen:) initializer miscalculates
+            // the window's origin when the passed-in `screen` is a non-main
+            // display whose backingScaleFactor differs from the main screen's
+            // (e.g. a 1x external monitor alongside a 2x built-in Retina
+            // display): the resulting window.frame.origin comes out scaled
+            // incorrectly (observed doubled) even though contentRect was
+            // already correct in that screen's own global points. Explicitly
+            // re-asserting the frame after init works around this and is the
+            // standard fix for this well-known AppKit quirk.
+            window.setFrame(screen.frame, display: false)
             window.level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopIconWindow)) - 1)
             window.ignoresMouseEvents = true
             window.collectionBehavior = [.canJoinAllSpaces, .stationary]
