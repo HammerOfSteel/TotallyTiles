@@ -54,9 +54,17 @@ final class TileView: NSView {
         CATransaction.setAnimationDuration(duration)
         CATransaction.setCompletionBlock { [weak self] in
             guard let self else { return }
+            // Promote back->front with implicit animations disabled: these
+            // values are already visually correct (backLayer is at opacity 1,
+            // frontLayer at opacity 0) from the crossfade that just finished,
+            // so re-applying them under a default (animated) transaction
+            // would replay a second, unwanted ease animation and glitch.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
             self.frontLayer.contents = image
             self.frontLayer.opacity = 1
             self.backLayer.opacity = 0
+            CATransaction.commit()
         }
         backLayer.opacity = 1
         frontLayer.opacity = 0

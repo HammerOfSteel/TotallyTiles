@@ -10,6 +10,7 @@ final class DesktopWindowController: TileSchedulerDelegate {
     private var scheduler: TileScheduler?
     private var folderWatcher: FolderWatcher?
     private var loadedCollectionID: UUID?
+    private var screenParametersObserver: NSObjectProtocol?
     private lazy var powerVisibilityObserver = PowerVisibilityObserver(
         powerStateProvider: NSWorkspacePowerStateProvider(),
         pauseOnBattery: settingsStore.settings.pauseOnBattery,
@@ -28,12 +29,30 @@ final class DesktopWindowController: TileSchedulerDelegate {
         }
         powerVisibilityObserver.start()
         startScheduler()
+
+        // Display reconfiguration (external monitor connect/disconnect,
+        // lid close switching the active display, resolution change) must
+        // rebuild the per-screen windows/tiles for the new NSScreen.screens
+        // set, otherwise stale window frames/geometry persist on the wrong
+        // screen size.
+        screenParametersObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.rebuildWindows()
+            self?.startScheduler()
+        }
     }
 
     func stop() {
         scheduler?.stop()
         folderWatcher?.stop()
         powerVisibilityObserver.stop()
+        if let screenParametersObserver {
+            NotificationCenter.default.removeObserver(screenParametersObserver)
+            self.screenParametersObserver = nil
+        }
         windows.forEach { $0.orderOut(nil) }
     }
 
