@@ -1,0 +1,217 @@
+# TotallyTiles for Windows — Implementation Plan
+
+> **Execution note:** This is a gated port plan. Complete the shell-host
+> feasibility spike and get a go/no-go decision before implementing the full
+> Windows app. Follow the design in
+> `docs/superpowers/specs/2026-12-01-windows-wallpaper-app-design.md`.
+
+**Goal:** Deliver a native Windows counterpart that reproduces the current
+TotallyTiles Masonry Grid and Vintage Prints wallpaper features behind desktop
+icons, with settings, preview, notification-area controls, and reliable
+multi-monitor behavior.
+
+**Recommended stack:** C#/.NET 10, WPF for the Windows UI and rendering,
+Win32 interop isolated behind a desktop-surface host, and a plain .NET engine
+library with no UI or Windows-specific dependencies.
+
+## Global Constraints
+
+- Do not modify or replace the macOS Swift app as part of this port.
+- Preserve behavior and defaults from the macOS feature set; use parity tests
+  rather than assumptions when translating algorithms.
+- The engine must not depend on WPF or Win32. The shell integration must not
+  leak into layout, scheduling, or settings code.
+- The wallpaper window must fail closed if it cannot be positioned safely
+  behind icons and taskbar.
+- Validate the shell-host behavior on Windows 11 x64 and Windows 10 22H2 x64.
+  Narrow the supported OS list if the spike does not pass.
+- Do not commit generated binaries, user data, or machine-specific settings.
+
+## Phase 0: Desktop Shell Feasibility (Go/No-Go)
+
+### Task 1: Prototype live background hosting
+
+**Files:** Create a temporary or isolated Windows prototype; no production app
+features yet.
+
+- [ ] Create a minimal WPF/Win32 application that opens one borderless,
+  non-activating, click-through test surface per monitor.
+- [ ] Investigate and implement one isolated `IDesktopSurfaceHost` prototype
+  using the `Progman`/`WorkerW` desktop arrangement. Keep all shell discovery,
+  HWND parenting/z-order, and recovery code in this component.
+- [ ] Verify windows are behind icons and taskbar; verify icon selection,
+  right-click menus, taskbar interaction, and ordinary desktop actions still
+  work.
+- [ ] Test Explorer restart, monitor add/remove, resolution and mixed-DPI
+  changes, lock/unlock, and virtual desktop switching on Windows 11 and Windows
+  10 22H2.
+- [ ] Measure stability over a full workday and verify clean exit restores the
+  normal desktop without leaving orphan windows.
+- [ ] Record tested OS/builds, known shell behaviors, failure modes, and a
+  go/no-go decision. Do not proceed to the full port until safe placement and
+  recovery pass.
+
+**Exit criteria:** The host stays below desktop icons, does not intercept input,
+recovers from tested shell/display changes, and can fail safely. If these
+criteria fail, stop and decide the compatibility/UX limitation with the user
+before continuing.
+
+## Phase 1: App and Engine Foundations
+
+### Task 2: Create the Windows solution and build pipeline
+
+- [ ] Create a .NET solution with a plain `TotallyTiles.Engine` class library,
+  `TotallyTiles.Windows` WPF app, and focused unit-test project.
+- [ ] Target .NET 10; keep the engine target framework portable and the UI
+  target Windows-only.
+- [ ] Add formatting, analyzers, and CI build/test commands using the repository
+  conventions where applicable.
+- [ ] Add a minimal app with a settings window and notification-area icon; keep
+  the tested shell host behind an interface.
+- [ ] Verify clean build and test commands on a Windows machine before adding
+  features.
+
+### Task 3: Port engine data models and geometry
+
+**Parity source:** `Sources/WallpaperEngineKit/Layout/`,
+`Sources/WallpaperEngineKit/Transitions/`, and
+`Sources/WallpaperEngineKit/VintagePrints/`.
+
+- [ ] Define platform-neutral image, collection, grid, timing, settings,
+  transition, and wallpaper-mode models in C#.
+- [ ] Port fractional grid geometry and all five layout presets. Use
+  platform-neutral numeric geometry types in the engine.
+- [ ] Port Auto-Masonry packing, including deterministic test seams for random
+  or pool-dependent inputs.
+- [ ] Port timing validation, effective fade/swap calculations, jitter, and
+  speed multiplier behavior.
+- [ ] Port Vintage Prints scene composition, placement ranges, asset selection,
+  and scene-duration settings.
+- [ ] Add parity tests using fixed inputs and expected results from the Swift
+  implementation; cover screen aspect ratios and edge cases.
+
+## Phase 2: Image and Scheduling Services
+
+### Task 4: Implement collection discovery and image pool
+
+- [ ] Implement recursive folder scanning for JPEG, PNG, HEIC, GIF, and WebP.
+- [ ] Select and document a decoder strategy that meets format support on a
+  clean supported Windows installation; do not assume optional OS codec
+  extensions exist.
+- [ ] Implement image metadata/aspect-ratio extraction and bounded decoding.
+- [ ] Implement collection model, stable IDs, active collection, missing-folder
+  and unreadable-folder state.
+- [ ] Watch the active folder for additions, removals, and renames. Rescan after
+  watcher overflow or errors and surface degraded watch status.
+- [ ] Test empty pools, unsupported/corrupt files, deletion of displayed files,
+  duplicate events, and collection switching.
+
+### Task 5: Implement central scheduling and lifecycle
+
+- [ ] Port independent jittered per-tile scheduling, preload-before-swap
+  behavior, initial stagger, speed multiplier, and next-image selection.
+- [ ] Centralize scheduling so all monitor surfaces receive the same swaps and
+  do not diverge.
+- [ ] Implement pause/resume preserving remaining schedule and continuous
+  animation state; changing settings should update active scheduling without
+  requiring an app restart.
+- [ ] Port Vintage Prints scene scheduling and ensure one generated scene is
+  pushed to every monitor.
+- [ ] Unit-test timing bounds, empty/single-item pools, preload failures,
+  pauses, mode changes, and stop/restart behavior.
+
+## Phase 3: Windows Background Renderer
+
+### Task 6: Productize the validated desktop-surface host
+
+- [ ] Move the Phase 0 prototype into the Windows app behind
+  `IDesktopSurfaceHost`.
+- [ ] Implement per-monitor bounds, DPI awareness, correct z-order, click
+  transparency, and non-activation.
+- [ ] Detect Explorer restart and display topology/DPI changes; rebuild surfaces
+  without losing the active scene.
+- [ ] Ensure host failure tears down surfaces and reports a useful error rather
+  than showing an ordinary floating window.
+- [ ] Add Windows integration tests for z-order, interaction, recovery, and
+  clean shutdown.
+
+### Task 7: Render Masonry Grid and Vintage Prints
+
+- [ ] Implement reusable WPF scene views for the preview and desktop surfaces.
+- [ ] Implement cover/crop-to-fill tiles, five fixed presets, Auto-Masonry, and
+  whole-grid fade when layout changes.
+- [ ] Implement Crossfade, Slide, Ken Burns idle animation, and Blur-Dissolve;
+  verify pause/resume and cleanup when styles change.
+- [ ] Implement Vintage Prints borders, grayscale background prints, focal
+  color print, zoom/rotation, whole-scene crossfade, and scene regeneration.
+- [ ] Mirror identical rendered state and animation timing across monitors.
+- [ ] Test one monitor and mixed-DPI multi-monitor setups, including 4K load and
+  memory behavior.
+
+## Phase 4: Settings and User Experience
+
+### Task 8: Persist and validate settings
+
+- [ ] Implement a versioned JSON settings store in the user's local application
+  data directory with atomic writes and validation.
+- [ ] Persist collections/paths, active collection, layout and Auto-Masonry
+  settings, mode, transition, timing, Vintage Prints duration, power options,
+  and launch-at-login preference.
+- [ ] Preserve damaged settings for diagnosis and surface load/write failures;
+  do not silently overwrite invalid data with defaults.
+- [ ] If macOS settings import is included, preserve portable preferences and
+  prompt the user to reselect folders whose security-scoped bookmarks cannot
+  be used on Windows.
+- [ ] Test defaults, round trips, schema upgrades, invalid values, and I/O
+  failures.
+
+### Task 9: Implement settings UI and live preview
+
+- [ ] Build Collections, Layout, Transitions, General, and About sections.
+- [ ] Add folder selection, collection activation/removal, active-collection
+  cycling, and clear empty/error states.
+- [ ] Add layout and mode controls; show only applicable controls for the
+  selected mode.
+- [ ] Add all transition/timing controls and Vintage Prints scene-duration
+  slider.
+- [ ] Embed a live preview backed by the same scene model and renderer; setting
+  edits update the preview and desktop immediately.
+- [ ] Verify keyboard access, display scaling, and settings persistence.
+
+### Task 10: Add notification-area and startup controls
+
+- [ ] Add Pause/Resume, Next Collection, Open Settings, and Quit menu actions.
+- [ ] Keep tray state synchronized with settings changes, power pauses, and
+  visibility pauses.
+- [ ] Implement opt-in launch-at-login for the current user without requiring
+  administrator privileges.
+- [ ] Prevent duplicate app instances and define behavior for relaunch,
+  installer upgrade, and user-initiated quit.
+
+## Phase 5: Power, Visibility, and Release
+
+### Task 11: Integrate Windows power and visibility behavior
+
+- [ ] Implement pause-on-battery setting with Windows power notifications.
+- [ ] Pause when the session is locked and when a full-screen app obscures the
+  desktop; resume when the desktop is visible.
+- [ ] Use event-driven signals where available and bound any fallback polling.
+- [ ] Test transitions between AC/battery, lock/unlock, full-screen/desktop,
+  pause/resume, and monitor sleep/wake.
+
+### Task 12: Verify parity, package, and document release
+
+- [ ] Run engine unit tests, Windows integration tests, formatting, analyzers,
+  and release build on each supported Windows version.
+- [ ] Manually verify every acceptance item in the design spec, including
+  Windows shell restart and mixed-DPI multi-monitor behavior.
+- [ ] Profile CPU, GPU, and memory with a representative 4K monitor and a large
+  collection; fix regressions before release.
+- [ ] Package as a per-user Windows desktop app; verify install, upgrade,
+  uninstall, launch-at-login behavior, and cleanup.
+- [ ] Document supported Windows builds, codec requirements, known limitations,
+  diagnostics, privacy/storage behavior, and recovery steps.
+
+**Release gate:** Do not call the Windows version feature-complete unless the
+desktop-surface host passes its compatibility matrix and every current macOS
+feature listed in the design spec has a corresponding verified Windows test.
