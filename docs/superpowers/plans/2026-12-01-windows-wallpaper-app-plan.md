@@ -10,10 +10,11 @@ TotallyTiles Masonry Grid and Vintage Prints wallpaper features behind desktop
 icons, with settings, preview, notification-area controls, and reliable
 multi-monitor behavior.
 
-**Recommended stack:** C#/.NET 10, WPF for app UI, a native Win32 HWND desktop
-surface host, and a plain .NET engine library with no UI or Windows-specific
-dependencies. Choose the production scene renderer after the shell-host
-feasibility gate; the current GDI test surface is not that renderer.
+**Recommended stack:** C#/.NET 10, WPF for app UI and off-screen scene
+composition, a native Win32 HWND desktop surface host, and a plain .NET engine
+library with no UI or Windows-specific dependencies. The WPF-to-bitmap-to-GDI
+path is a demonstrated prototype; production adoption still depends on
+full-resolution image and animation performance measurements.
 
 ## Global Constraints
 
@@ -43,9 +44,9 @@ features yet.
   `Progman` parent with z-order relative to `SHELLDLL_DefView` otherwise. Keep
   all shell discovery, HWND parenting/z-order, and recovery code in this
   component.
-- [ ] Verify windows are behind icons and taskbar; verify icon selection,
-  right-click menus, taskbar interaction, and ordinary desktop actions still
-  work.
+- [x] Verify the test surface is behind icons and taskbar; the user confirmed
+  icon selection, right-click menus, taskbar interaction, and ordinary desktop
+  actions work on this Windows 11 machine.
 - [ ] Test Explorer restart, monitor add/remove, resolution and mixed-DPI
   changes, lock/unlock, and virtual desktop switching on Windows 11 and Windows
   10 22H2.
@@ -57,14 +58,25 @@ features yet.
 
 **Progress:** On this Windows 11 Pro x64 machine (build 26300), the hidden
 attachment check verified the `Progman` parent and z-order behind
-`SHELLDLL_DefView`. A short visible test was confirmed by the user to appear as
-the desktop background with icons in front. The test surface was stopped after
-confirmation. In a second run, the user confirmed desktop icon selection,
-icon context menus, and taskbar/Start interactions all worked normally. These
-are initial manual checks only: the WorkerW path, Explorer/display recovery,
+`SHELLDLL_DefView`. The native GDI surface was visibly confirmed behind the
+icons; the user also confirmed icon selection, context menus, and taskbar/Start
+interaction work. The WorkerW path, Explorer/display recovery,
 multi-monitor/DPI, long-run stability, and other Windows versions remain
-untested. The prototype draws a solid test surface and does not validate the
-production renderer.
+untested.
+
+**Renderer feasibility update:** A WPF `HwndSource` attached to Explorer passed
+parent/z-order inspection but did not render visibly and has been removed. The
+working path keeps the proven native HWND, renders a WPF visual to an off-screen
+bitmap, then uses GDI `StretchDIBits` to display those pixels. Automated
+off-screen readback verified the expected background pixel
+(`0x002E2218`), and the user confirmed the colored test visual appeared behind
+desktop icons. This validates only the rendering handoff—not photo decoding,
+animation, multi-monitor input, or performance.
+
+Run the automated checks with `dotnet test Windows\TotallyTiles.Windows.slnx
+-c Debug`, then run
+`dotnet Windows\WallpaperHostSpike\bin\Debug\net10.0-windows\WallpaperHostSpike.dll
+--verify-wpf-bitmap-offscreen`.
 
 **Exit criteria:** The host stays below desktop icons, does not intercept input,
 recovers from tested shell/display changes, and can fail safely. If these
@@ -94,7 +106,7 @@ before continuing.
 
 - [x] Define platform-neutral collection, timing, settings, transition, and
   wallpaper-mode models in C#.
-- [ ] Define the remaining image and image-pool models.
+- [x] Define platform-neutral image and image-pool models.
 - [x] Port fractional grid geometry and all five layout presets using
   platform-neutral numeric geometry types.
 - [x] Port Auto-Masonry packing with deterministic aspect-ratio inputs.

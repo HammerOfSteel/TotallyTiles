@@ -43,12 +43,14 @@ cross-platform rewrite of the shipping macOS app.
 ## Platform and Architecture
 
 - **Language/runtime:** C# on .NET 10 (LTS), with a Windows-only WPF application
-  for app UI and a native Win32 HWND host for desktop surfaces. A Windows 11
-  prototype has visibly placed a native surface behind desktop icons; this
-  validates shell placement only, not the production renderer. Select the
-  animated scene-rendering technology after the host reliability gate. The
-  engine and layout math live in a plain .NET class library and must not
-  reference WPF, Win32, or Windows App SDK types.
+  for app UI and a native Win32 HWND host for desktop surfaces. The current
+  prototype renders a WPF visual to an off-screen bitmap and blits it into the
+  native HWND with GDI. This path has passed a pixel readback and a visible
+  Windows 11 test. It is a feasibility proof, not a production renderer
+  decision; measure full-resolution photo rendering and animation performance
+  before adopting it. Do not parent WPF `HwndSource` windows directly to the
+  Explorer desktop. The engine and layout math live in a plain .NET class
+  library and must not reference WPF, Win32, or Windows App SDK types.
 - **Why not Swift:** Swift can target Windows, but this application depends on
   AppKit, SwiftUI, CoreAnimation, IOKit, and CoreImage. Those frameworks do not
   provide the Windows desktop integration or renderer; using Swift would still
@@ -82,9 +84,8 @@ cross-platform rewrite of the shipping macOS app.
   Spaces behavior.
 - **Composition:** Masonry Grid and Vintage Prints use the same scene model and
   rendering behavior for both desktop surfaces and the in-app preview. The
-  production renderer must work with the native Win32 surface host; keep
-  scheduling and image selection centralized so mirrored monitors do not
-  drift.
+  renderer must target the native Win32 surface host; keep scheduling and
+  image selection centralized so mirrored monitors do not drift.
 - **Process model:** A per-user-session app, started on login only when the user
   enables that setting. Do not install a service or request administrator
   privileges.

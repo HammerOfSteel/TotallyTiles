@@ -14,6 +14,8 @@ public partial class App : Application
         base.OnStartup(e);
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         var inspectHidden = e.Args.Contains("--inspect-hidden", StringComparer.OrdinalIgnoreCase);
+        var verifyWpfBitmap = e.Args.Contains("--verify-wpf-bitmap-offscreen", StringComparer.OrdinalIgnoreCase);
+        var testWpfBitmap = e.Args.Contains("--test-wpf-bitmap", StringComparer.OrdinalIgnoreCase);
 
         try
         {
@@ -23,6 +25,32 @@ public partial class App : Application
             {
                 throw new InvalidOperationException("Windows did not report any active monitors.");
             }
+
+            if (verifyWpfBitmap)
+            {
+                surfaceHost = new NativeDesktopSurfaceHost(
+                    desktopHost,
+                    monitors,
+                    inspectionMode: false,
+                    renderWpfBitmap: true);
+                surfaceHost.StartOffscreenRenderVerification();
+                Shutdown();
+                return;
+            }
+
+            if (testWpfBitmap)
+            {
+                var bitmapTestDurationSeconds = GetDurationSeconds(e.Args);
+                surfaceHost = new NativeDesktopSurfaceHost(
+                    desktopHost,
+                    monitors,
+                    inspectionMode: false,
+                    renderWpfBitmap: true);
+                surfaceHost.Start();
+                StartShutdownTimer(e.Args, bitmapTestDurationSeconds);
+                return;
+            }
+
             if (inspectHidden)
             {
                 surfaceHost = new NativeDesktopSurfaceHost(desktopHost, monitors, inspectionMode: true);
@@ -34,23 +62,24 @@ public partial class App : Application
             var durationSeconds = GetDurationSeconds(e.Args);
             surfaceHost = new NativeDesktopSurfaceHost(desktopHost, monitors, inspectionMode: false);
             surfaceHost.Start();
-            shutdownTimer = new DispatcherTimer(TimeSpan.FromSeconds(durationSeconds), DispatcherPriority.Normal, (_, _) =>
-            {
-                shutdownTimer?.Stop();
-                Shutdown();
-            }, Dispatcher);
-            shutdownTimer.Start();
+            StartShutdownTimer(e.Args, durationSeconds);
         }
         catch (InvalidOperationException ex)
         {
             surfaceHost?.Dispose();
-            ReportFailure(ex, !inspectHidden);
+            ReportFailure(ex, !(inspectHidden || verifyWpfBitmap));
             Shutdown(-1);
         }
         catch (System.ComponentModel.Win32Exception ex)
         {
             surfaceHost?.Dispose();
-            ReportFailure(ex, !inspectHidden);
+            ReportFailure(ex, !(inspectHidden || verifyWpfBitmap));
+            Shutdown(-1);
+        }
+        catch (ArgumentException ex)
+        {
+            surfaceHost?.Dispose();
+            ReportFailure(ex, !(inspectHidden || verifyWpfBitmap));
             Shutdown(-1);
         }
     }
@@ -90,5 +119,20 @@ public partial class App : Application
         }
 
         return seconds;
+    }
+
+    private void StartShutdownTimer(IEnumerable<string> args, int? durationSeconds = null)
+    {
+        var duration = durationSeconds ?? GetDurationSeconds(args);
+        shutdownTimer = new DispatcherTimer(
+            TimeSpan.FromSeconds(duration),
+            DispatcherPriority.Normal,
+            (_, _) =>
+            {
+                shutdownTimer?.Stop();
+                Shutdown();
+            },
+            Dispatcher);
+        shutdownTimer.Start();
     }
 }

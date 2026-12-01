@@ -28,32 +28,40 @@ internal sealed class NativeDesktopSurfaceHost : IDisposable
     private const uint DtTop = 0x00000000;
     private const uint DtWordBreak = 0x00000010;
     private const uint TransparentBackgroundMode = 1;
+    private const uint DibRgbColors = 0;
+    private const uint SrcCopy = 0x00CC0020;
     private const uint ModAlt = 0x0001;
     private const uint VkF12 = 0x7B;
     private const int SwShownoActivate = 4;
+    private const int SwHide = 0;
     private const int CloseHotkeyId = 0x5449;
     private const int ErrorClassAlreadyExists = 1410;
     private const string WindowClassName = "TotallyTilesWallpaperHostSpikeNative";
     private const string SurfaceText = "TotallyTiles Windows host spike\nBehind desktop icons\nAuto-close enabled\nAlt+F12 (hold Fn if required) closes now.";
     private const uint SurfaceColorRef = 0x00402B14;
+    private const int OffscreenVerificationSize = 128;
 
     private static readonly WindowProcedureDelegate WindowProcedure = WindowProcedureCallback;
+    private static readonly Dictionary<IntPtr, WpfSurfaceBitmap> SurfaceBitmaps = [];
     private static bool classRegistered;
 
     private readonly DesktopHostTarget desktopHost;
     private readonly IReadOnlyList<DesktopRect> monitors;
     private readonly bool inspectionMode;
+    private readonly bool renderWpfBitmap;
     private readonly List<IntPtr> windows = [];
     private readonly HashSet<IntPtr> hotkeyWindows = [];
 
     public NativeDesktopSurfaceHost(
         DesktopHostTarget desktopHost,
         IReadOnlyList<DesktopRect> monitors,
-        bool inspectionMode)
+        bool inspectionMode,
+        bool renderWpfBitmap = false)
     {
         this.desktopHost = desktopHost;
         this.monitors = monitors;
         this.inspectionMode = inspectionMode;
+        this.renderWpfBitmap = renderWpfBitmap;
     }
 
     public void Start()
@@ -72,10 +80,31 @@ internal sealed class NativeDesktopSurfaceHost : IDisposable
         }
     }
 
+    public void StartOffscreenRenderVerification()
+    {
+        if (!renderWpfBitmap)
+        {
+            throw new InvalidOperationException("WPF bitmap rendering is not enabled for this host.");
+        }
+
+        RegisterWindowClass();
+        var offscreenBounds = new DesktopRect(
+            -10000,
+            -10000,
+            -10000 + OffscreenVerificationSize,
+            -10000 + OffscreenVerificationSize);
+        CreateSurface(offscreenBounds, show: true, verifyWpfBitmap: true);
+    }
+
     public void Dispose()
     {
         foreach (var window in windows)
         {
+            if (SurfaceBitmaps.Remove(window, out var bitmap))
+            {
+                bitmap.Dispose();
+            }
+
             if (hotkeyWindows.Contains(window))
             {
                 UnregisterHotKey(window, CloseHotkeyId);
@@ -125,7 +154,7 @@ internal sealed class NativeDesktopSurfaceHost : IDisposable
         classRegistered = true;
     }
 
-    private void CreateSurface(DesktopRect bounds, bool show)
+    private void CreateSurface(DesktopRect bounds, bool show, bool verifyWpfBitmap = false)
     {
         var instance = GetModuleHandle(null);
         var window = CreateWindowEx(
@@ -147,6 +176,11 @@ internal sealed class NativeDesktopSurfaceHost : IDisposable
         }
 
         windows.Add(window);
+        if (renderWpfBitmap)
+        {
+            SurfaceBitmaps.Add(window, WpfBitmapRenderer.Render(bounds.Width, bounds.Height));
+        }
+
         if (!SetLayeredWindowAttributes(window, 0, 255, LwaAlpha))
         {
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not configure the test surface.");
@@ -204,6 +238,12 @@ internal sealed class NativeDesktopSurfaceHost : IDisposable
             {
                 ShowWindow(window, 0);
                 throw new InvalidOperationException("The test surface moved above desktop icons after showing.");
+            }
+
+            if (verifyWpfBitmap)
+            {
+                VerifyWpfBitmapBlit(window);
+                ShowWindow(window, SwHide);
             }
         }
         else
@@ -268,14 +308,78 @@ internal sealed class NativeDesktopSurfaceHost : IDisposable
     {
         var paint = new PaintStruct { Reserved = new byte[32] };
         var deviceContext = BeginPaint(window, ref paint);
-        PaintBackground(window, deviceContext);
-        GetClientRect(window, out var rect);
-        rect.Left += 32;
-        rect.Top += 32;
-        SetBkMode(deviceContext, TransparentBackgroundMode);
-        SetTextColor(deviceContext, 0x00FFFFFF);
-        DrawText(deviceContext, SurfaceText, -1, ref rect, DtLeft | DtTop | DtWordBreak);
+        if (SurfaceBitmaps.TryGetValue(window, out var bitmap))
+        {
+            GetClientRect(window, out var rect);
+            var bitmapInfo = bitmap.BitmapInfo;
+            bitmap.LastBlitResult = StretchDIBits(
+                deviceContext,
+                0,
+                0,
+                rect.Right - rect.Left,
+                rect.Bottom - rect.Top,
+                0,
+                0,
+                bitmap.Width,
+                bitmap.Height,
+                bitmap.PixelAddress,
+                ref bitmapInfo,
+                DibRgbColors,
+                SrcCopy);
+        }
+        else
+        {
+            PaintBackground(window, deviceContext);
+            GetClientRect(window, out var rect);
+            rect.Left += 32;
+            rect.Top += 32;
+            SetBkMode(deviceContext, TransparentBackgroundMode);
+            SetTextColor(deviceContext, 0x00FFFFFF);
+            DrawText(deviceContext, SurfaceText, -1, ref rect, DtLeft | DtTop | DtWordBreak);
+        }
+
         EndPaint(window, ref paint);
+    }
+
+    private static void VerifyWpfBitmapBlit(IntPtr window)
+    {
+        if (!SurfaceBitmaps.TryGetValue(window, out var bitmap))
+        {
+            throw new InvalidOperationException("No WPF-rendered bitmap was assigned to the verification surface.");
+        }
+
+        InvalidateRect(window, IntPtr.Zero, erase: true);
+        if (!UpdateWindow(window))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not paint the off-screen verification surface.");
+        }
+
+        var deviceContext = GetDC(window);
+        if (deviceContext == IntPtr.Zero)
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not read the off-screen surface pixels.");
+        }
+
+        uint pixel;
+        try
+        {
+            pixel = GetPixel(deviceContext, bitmap.Width - 1, bitmap.Height - 1);
+        }
+        finally
+        {
+            ReleaseDC(window, deviceContext);
+        }
+
+        if (bitmap.LastBlitResult <= 0 || pixel != WpfBitmapRenderer.BackgroundColorRef)
+        {
+            throw new InvalidOperationException(
+                $"WPF-to-GDI render verification failed: blit result {bitmap.LastBlitResult}, " +
+                $"pixel 0x{pixel:X8}, expected 0x{WpfBitmapRenderer.BackgroundColorRef:X8}.");
+        }
+
+        File.WriteAllText(
+            Path.Combine(Path.GetTempPath(), "TotallyTilesWallpaperHostSpike-render-validation.txt"),
+            $"Blit scanlines: {bitmap.LastBlitResult}{Environment.NewLine}Pixel COLORREF: 0x{pixel:X8}{Environment.NewLine}");
     }
 
     private static void PaintBackground(IntPtr window, IntPtr deviceContext)
@@ -413,6 +517,21 @@ internal sealed class NativeDesktopSurfaceHost : IDisposable
     private static extern bool GetClientRect(IntPtr window, out NativeRect rect);
 
     [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool InvalidateRect(IntPtr window, IntPtr rect, [MarshalAs(UnmanagedType.Bool)] bool erase);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool UpdateWindow(IntPtr window);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr GetDC(IntPtr window);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern int ReleaseDC(IntPtr window, IntPtr deviceContext);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    private static extern uint GetPixel(IntPtr deviceContext, int x, int y);
+
+    [DllImport("user32.dll", SetLastError = true)]
     private static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -435,6 +554,22 @@ internal sealed class NativeDesktopSurfaceHost : IDisposable
 
     [DllImport("gdi32.dll", SetLastError = true)]
     private static extern bool DeleteObject(IntPtr handle);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    private static extern int StretchDIBits(
+        IntPtr deviceContext,
+        int destinationX,
+        int destinationY,
+        int destinationWidth,
+        int destinationHeight,
+        int sourceX,
+        int sourceY,
+        int sourceWidth,
+        int sourceHeight,
+        IntPtr bits,
+        ref NativeBitmapInfo bitmapInfo,
+        uint colorUse,
+        uint rasterOperation);
 
     [DllImport("gdi32.dll", SetLastError = true)]
     private static extern int SetBkMode(IntPtr deviceContext, uint mode);
