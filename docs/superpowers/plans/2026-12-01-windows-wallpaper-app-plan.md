@@ -92,8 +92,9 @@ before continuing.
 `Sources/WallpaperEngineKit/Transitions/`, and
 `Sources/WallpaperEngineKit/VintagePrints/`.
 
-- [ ] Define platform-neutral image, collection, timing, settings, transition,
-  and wallpaper-mode models in C#; grid and geometry types are in place.
+- [x] Define platform-neutral collection, timing, settings, transition, and
+  wallpaper-mode models in C#.
+- [ ] Define the remaining image and image-pool models.
 - [x] Port fractional grid geometry and all five layout presets using
   platform-neutral numeric geometry types.
 - [x] Port Auto-Masonry packing with deterministic aspect-ratio inputs.
@@ -105,10 +106,12 @@ before continuing.
   implementation; cover screen aspect ratios and edge cases.
 
 **Progress:** The Windows engine now has the five Mac layout presets, normalized
-grid geometry, and Auto-Masonry packing. Eight focused .NET tests pass,
-including preset order/coverage, cell counts, grid coordinate scaling, stable
-column tie-breaking, and invalid/empty pack inputs. Transition timing,
-settings, collection, and Vintage Prints parity remain unimplemented.
+grid geometry, Auto-Masonry packing, timing and mode models, and persisted
+collection/settings models. Its versioned JSON store validates supported ranges,
+writes atomically, and preserves malformed input by reporting an error rather
+than replacing it with defaults. Seventeen focused .NET tests pass, covering
+these initial parity behaviors. Image-pool, scheduling, and Vintage Prints
+scene-composition parity remain unimplemented.
 
 ## Phase 2: Image and Scheduling Services
 
@@ -178,8 +181,9 @@ settings, collection, and Vintage Prints parity remain unimplemented.
 
 ### Task 8: Persist and validate settings
 
-- [ ] Implement a versioned JSON settings store in the user's local application
-  data directory with atomic writes and validation.
+- [x] Implement the versioned JSON settings store with atomic writes and
+  validation; the Windows app still needs to connect it to the local app-data
+  path.
 - [ ] Persist collections/paths, active collection, layout and Auto-Masonry
   settings, mode, transition, timing, Vintage Prints duration, power options,
   and launch-at-login preference.
