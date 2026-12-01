@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="TotallyTiles.Engine.Tests/TotallyTiles.Engine.Tests.csproj" />
+  <Project Path="TotallyTiles.Engine/TotallyTiles.Engine.csproj" />
+  <Project Path="WallpaperHostSpike/WallpaperHostSpike.csproj" />
+</Solution>

@@ -42,10 +42,13 @@ cross-platform rewrite of the shipping macOS app.
 
 ## Platform and Architecture
 
-- **Language/runtime:** C# on .NET 10 (LTS), with a Windows-only WPF application.
-  WPF is chosen for mature desktop controls, data binding, animation, and direct
-  HWND/Win32 interop. The engine and layout math live in a plain .NET class
-  library and must not reference WPF, Win32, or Windows App SDK types.
+- **Language/runtime:** C# on .NET 10 (LTS), with a Windows-only WPF application
+  for app UI and a native Win32 HWND host for desktop surfaces. A Windows 11
+  prototype has visibly placed a native surface behind desktop icons; this
+  validates shell placement only, not the production renderer. Select the
+  animated scene-rendering technology after the host reliability gate. The
+  engine and layout math live in a plain .NET class library and must not
+  reference WPF, Win32, or Windows App SDK types.
 - **Why not Swift:** Swift can target Windows, but this application depends on
   AppKit, SwiftUI, CoreAnimation, IOKit, and CoreImage. Those frameworks do not
   provide the Windows desktop integration or renderer; using Swift would still
@@ -55,11 +58,19 @@ cross-platform rewrite of the shipping macOS app.
   does not host a continuously rendered, multi-layer animated scene. It is not
   the rendering mechanism for this app.
 - **Windows shell host:** A prototype must validate a per-monitor, click-through
-  rendering window hosted at the desktop-icon layer (commonly approached via
-  the Explorer `Progman`/`WorkerW` window arrangement). This is not a documented
+  rendering window hosted at the desktop-icon layer. Support the two observed
+  Explorer arrangements: attach below the icon view through a separate
+  `WorkerW` when present; otherwise parent to `Progman` and order the surface
+  relative to `SHELLDLL_DefView`. Determine the path from the live window
+  hierarchy rather than assuming a `WorkerW` exists. This is not a documented
   public wallpaper-rendering contract. Treat it as a compatibility risk:
-  isolate it behind `IDesktopSurfaceHost`, detect Explorer/shell restarts and
-  display changes, and fail closed if the window cannot be safely placed.
+  isolate it behind `IDesktopSurfaceHost`, verify the resulting parent/root and
+  z-order before sizing or showing the surface, monitor Explorer/shell restarts
+  and display changes, and fail closed if the window cannot be safely placed.
+- **Shell watchdog:** Revalidate the host parent, z-order, and monitor bounds
+  after activation, display changes, and shell recreation. Repair only known
+  safe states; hide the surface if validation fails. Keep this recovery loop
+  separate from image scheduling and scene composition.
 - **Supported OS gate:** Validate Windows 11 x64 and Windows 10 22H2 x64 in the
   shell-host prototype. A release must list only versions that pass the
   compatibility matrix; ARM64 is deferred.
@@ -70,8 +81,10 @@ cross-platform rewrite of the shipping macOS app.
   desktops and after Explorer restarts before declaring parity with macOS
   Spaces behavior.
 - **Composition:** Masonry Grid and Vintage Prints use the same scene model and
-  renderer for both desktop surfaces and the in-app preview. Keep scheduling
-  and image selection centralized so mirrored monitors do not drift.
+  rendering behavior for both desktop surfaces and the in-app preview. The
+  production renderer must work with the native Win32 surface host; keep
+  scheduling and image selection centralized so mirrored monitors do not
+  drift.
 - **Process model:** A per-user-session app, started on login only when the user
   enables that setting. Do not install a service or request administrator
   privileges.
@@ -201,11 +214,14 @@ shell window behavior that is not exposed as a documented public wallpaper
 rendering API. Before porting the full engine, prove on each proposed Windows
 version that the app can reliably:
 
-1. Attach a per-monitor click-through surface below desktop icons and taskbar.
-2. Keep normal icon selection, context menus, taskbar, and other desktop actions
-   working.
-3. Recover from Explorer restart and monitor topology/DPI changes.
-4. Remain correctly placed when switching virtual desktops and locking/unlocking
+1. Select the correct `WorkerW` or `Progman`/`SHELLDLL_DefView` path from the
+   current shell hierarchy.
+2. Verify the per-monitor surface is behind desktop icons and taskbar and
+   remains below ordinary application windows.
+3. Keep normal icon selection, context menus, taskbar, and other desktop
+   actions working.
+4. Recover from Explorer restart and monitor topology/DPI changes.
+5. Remain correctly placed when switching virtual desktops and locking/unlocking
    the session.
 
 If this fails or requires fragile shell manipulation, stop and decide whether
@@ -216,5 +232,9 @@ falls back to periodically changing static wallpaper.
 ## References
 
 - [IDesktopWallpaper (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-idesktopwallpaper)
+- [SetParent function (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setparent)
 - [What is Windows Presentation Foundation (Microsoft Learn)](https://learn.microsoft.com/en-us/dotnet/desktop/wpf/overview/)
 - [Build desktop Windows apps with the Windows App SDK (Microsoft Learn)](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/)
+- [Octos Core.cpp — desktop surface creation and placement](https://github.com/underpig1/octos/blob/master/src/Core/Core.cpp)
+- [Octos Watchdog.cpp — z-order and monitor recovery](https://github.com/underpig1/octos/blob/master/src/Watchdog/Watchdog.cpp)
+- [Octos license](https://github.com/underpig1/octos/blob/master/LICENSE)

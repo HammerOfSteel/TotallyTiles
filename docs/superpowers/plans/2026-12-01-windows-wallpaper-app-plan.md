@@ -10,9 +10,10 @@ TotallyTiles Masonry Grid and Vintage Prints wallpaper features behind desktop
 icons, with settings, preview, notification-area controls, and reliable
 multi-monitor behavior.
 
-**Recommended stack:** C#/.NET 10, WPF for the Windows UI and rendering,
-Win32 interop isolated behind a desktop-surface host, and a plain .NET engine
-library with no UI or Windows-specific dependencies.
+**Recommended stack:** C#/.NET 10, WPF for app UI, a native Win32 HWND desktop
+surface host, and a plain .NET engine library with no UI or Windows-specific
+dependencies. Choose the production scene renderer after the shell-host
+feasibility gate; the current GDI test surface is not that renderer.
 
 ## Global Constraints
 
@@ -34,11 +35,14 @@ library with no UI or Windows-specific dependencies.
 **Files:** Create a temporary or isolated Windows prototype; no production app
 features yet.
 
-- [ ] Create a minimal WPF/Win32 application that opens one borderless,
-  non-activating, click-through test surface per monitor.
-- [ ] Investigate and implement one isolated `IDesktopSurfaceHost` prototype
-  using the `Progman`/`WorkerW` desktop arrangement. Keep all shell discovery,
-  HWND parenting/z-order, and recovery code in this component.
+- [x] Create a minimal native Win32 application that opens a borderless,
+  non-activating, click-through test surface.
+- [ ] Investigate and implement an isolated `IDesktopSurfaceHost` prototype
+  that detects the live Explorer hierarchy and exercises both paths: a
+  separate `WorkerW` behind the icon view when present, and the Windows 11
+  `Progman` parent with z-order relative to `SHELLDLL_DefView` otherwise. Keep
+  all shell discovery, HWND parenting/z-order, and recovery code in this
+  component.
 - [ ] Verify windows are behind icons and taskbar; verify icon selection,
   right-click menus, taskbar interaction, and ordinary desktop actions still
   work.
@@ -50,6 +54,17 @@ features yet.
 - [ ] Record tested OS/builds, known shell behaviors, failure modes, and a
   go/no-go decision. Do not proceed to the full port until safe placement and
   recovery pass.
+
+**Progress:** On this Windows 11 Pro x64 machine (build 26300), the hidden
+attachment check verified the `Progman` parent and z-order behind
+`SHELLDLL_DefView`. A short visible test was confirmed by the user to appear as
+the desktop background with icons in front. The test surface was stopped after
+confirmation. In a second run, the user confirmed desktop icon selection,
+icon context menus, and taskbar/Start interactions all worked normally. These
+are initial manual checks only: the WorkerW path, Explorer/display recovery,
+multi-monitor/DPI, long-run stability, and other Windows versions remain
+untested. The prototype draws a solid test surface and does not validate the
+production renderer.
 
 **Exit criteria:** The host stays below desktop icons, does not intercept input,
 recovers from tested shell/display changes, and can fail safely. If these
@@ -77,18 +92,23 @@ before continuing.
 `Sources/WallpaperEngineKit/Transitions/`, and
 `Sources/WallpaperEngineKit/VintagePrints/`.
 
-- [ ] Define platform-neutral image, collection, grid, timing, settings,
-  transition, and wallpaper-mode models in C#.
-- [ ] Port fractional grid geometry and all five layout presets. Use
-  platform-neutral numeric geometry types in the engine.
-- [ ] Port Auto-Masonry packing, including deterministic test seams for random
-  or pool-dependent inputs.
+- [ ] Define platform-neutral image, collection, timing, settings, transition,
+  and wallpaper-mode models in C#; grid and geometry types are in place.
+- [x] Port fractional grid geometry and all five layout presets using
+  platform-neutral numeric geometry types.
+- [x] Port Auto-Masonry packing with deterministic aspect-ratio inputs.
 - [ ] Port timing validation, effective fade/swap calculations, jitter, and
   speed multiplier behavior.
 - [ ] Port Vintage Prints scene composition, placement ranges, asset selection,
   and scene-duration settings.
 - [ ] Add parity tests using fixed inputs and expected results from the Swift
   implementation; cover screen aspect ratios and edge cases.
+
+**Progress:** The Windows engine now has the five Mac layout presets, normalized
+grid geometry, and Auto-Masonry packing. Eight focused .NET tests pass,
+including preset order/coverage, cell counts, grid coordinate scaling, stable
+column tie-breaking, and invalid/empty pack inputs. Transition timing,
+settings, collection, and Vintage Prints parity remain unimplemented.
 
 ## Phase 2: Image and Scheduling Services
 
@@ -128,8 +148,12 @@ before continuing.
   `IDesktopSurfaceHost`.
 - [ ] Implement per-monitor bounds, DPI awareness, correct z-order, click
   transparency, and non-activation.
+- [ ] Verify parent/root and z-order after attachment and before applying
+  monitor-sized bounds; do not promote or resize an unattached surface.
 - [ ] Detect Explorer restart and display topology/DPI changes; rebuild surfaces
   without losing the active scene.
+- [ ] Add a bounded shell watchdog that revalidates parent, z-order, and monitor
+  geometry, repairing only known safe states and hiding the surface otherwise.
 - [ ] Ensure host failure tears down surfaces and reports a useful error rather
   than showing an ordinary floating window.
 - [ ] Add Windows integration tests for z-order, interaction, recovery, and
@@ -137,7 +161,9 @@ before continuing.
 
 ### Task 7: Render Masonry Grid and Vintage Prints
 
-- [ ] Implement reusable WPF scene views for the preview and desktop surfaces.
+- [ ] Select and validate a production renderer that can render into the native
+  desktop HWND and support a matching in-app preview.
+- [ ] Implement reusable scene views for the preview and desktop surfaces.
 - [ ] Implement cover/crop-to-fill tiles, five fixed presets, Auto-Masonry, and
   whole-grid fade when layout changes.
 - [ ] Implement Crossfade, Slide, Ken Burns idle animation, and Blur-Dissolve;
