@@ -145,10 +145,19 @@ switching remain open.
 - [ ] Implement pause/resume preserving remaining schedule and continuous
   animation state; changing settings should update active scheduling without
   requiring an app restart.
-- [ ] Port Vintage Prints scene scheduling and ensure one generated scene is
-  pushed to every monitor.
+- [x] Port deterministic-input Vintage Prints scene composition, including
+  print placement and focal/camera motion ranges.
+- [ ] Implement Vintage Prints scene scheduling and ensure one generated scene
+  is pushed to every monitor.
 - [ ] Unit-test timing bounds, empty/single-item pools, preload failures,
   pauses, mode changes, and stop/restart behavior.
+
+**Progress:** Tile scheduling now keeps independent per-tile timers, preloads
+before swapping, applies initial stagger and randomized timing, and prevents a
+late preload completion from swapping after stop. Vintage Prints scene
+composition now matches the Swift asset selection, placement, and motion
+ranges, with deterministic random inputs for tests. Thirty-three .NET tests
+pass; pause/resume and multi-monitor scene synchronization remain outstanding.
 
 ## Phase 3: Windows Background Renderer
 
