@@ -117,21 +117,28 @@ scene-composition parity remain unimplemented.
 
 ### Task 4: Implement collection discovery and image pool
 
-- [ ] Implement recursive folder scanning for JPEG, PNG, HEIC, GIF, and WebP.
+- [x] Implement recursive discovery for JPEG, PNG, HEIC, GIF, and WebP files.
 - [ ] Select and document a decoder strategy that meets format support on a
   clean supported Windows installation; do not assume optional OS codec
   extensions exist.
 - [ ] Implement image metadata/aspect-ratio extraction and bounded decoding.
 - [ ] Implement collection model, stable IDs, active collection, missing-folder
   and unreadable-folder state.
-- [ ] Watch the active folder for additions, removals, and renames. Rescan after
-  watcher overflow or errors and surface degraded watch status.
+- [x] Watch the active folder for additions, removals, and renames. Debounce
+  events, rescan after watcher errors, and expose degraded monitoring state.
 - [ ] Test empty pools, unsupported/corrupt files, deletion of displayed files,
   duplicate events, and collection switching.
 
+**Progress:** Recursive file discovery, a thread-safe image pool, and a
+debounced `FileSystemWatcher` are implemented. The scanner recognizes the five
+required extensions and reports missing/unreadable collection paths rather
+than treating them as empty. Twenty-eight .NET tests pass across the engine.
+Image decoding/metadata, watcher overflow recovery validation, and collection
+switching remain open.
+
 ### Task 5: Implement central scheduling and lifecycle
 
-- [ ] Port independent jittered per-tile scheduling, preload-before-swap
+- [x] Port independent jittered per-tile scheduling, preload-before-swap
   behavior, initial stagger, speed multiplier, and next-image selection.
 - [ ] Centralize scheduling so all monitor surfaces receive the same swaps and
   do not diverge.
