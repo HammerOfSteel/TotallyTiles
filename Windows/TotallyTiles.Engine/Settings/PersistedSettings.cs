@@ -27,7 +27,7 @@ public sealed record PersistedSettings(
         AutoMasonryColumnCount: 4,
         TransitionStyle: TransitionStyle.Crossfade,
         Timing: TimingSettings.Default,
-        WallpaperMode: WallpaperMode.MasonryGrid,
+        WallpaperMode: WallpaperMode.VintagePrints,
         VintagePrints: VintagePrintsSettings.Default,
         PauseOnBattery: true,
         PauseWhenNotVisible: true,

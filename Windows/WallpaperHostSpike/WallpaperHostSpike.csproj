@@ -9,4 +9,12 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <AssemblyName>TotallyTilesPreview</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TotallyTiles.Engine\TotallyTiles.Engine.csproj" />
+  </ItemGroup>
+
 </Project>

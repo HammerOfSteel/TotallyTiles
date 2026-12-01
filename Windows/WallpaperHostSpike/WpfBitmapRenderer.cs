@@ -42,6 +42,52 @@ internal sealed class WpfSurfaceBitmap : IDisposable
 
     public int LastBlitResult { get; set; }
 
+    public static WpfSurfaceBitmap Blend(WpfSurfaceBitmap from, WpfSurfaceBitmap to, double progress)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        var pixels = new byte[from.Pixels.Length];
+        BlendInto(from, to, progress, pixels);
+        return new WpfSurfaceBitmap(from.Width, from.Height, pixels);
+    }
+
+    public static void BlendInto(
+        WpfSurfaceBitmap from,
+        WpfSurfaceBitmap to,
+        double progress,
+        byte[] destination)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        ArgumentNullException.ThrowIfNull(destination);
+        if (from.Width != to.Width || from.Height != to.Height ||
+            from.Pixels.Length != to.Pixels.Length ||
+            destination.Length != from.Pixels.Length)
+        {
+            throw new ArgumentException("Crossfade buffers must have matching dimensions.");
+        }
+
+        if (!double.IsFinite(progress) || progress is < 0 or > 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(progress), "Crossfade progress must be between zero and one.");
+        }
+
+        var targetWeight = (int)Math.Round(progress * byte.MaxValue);
+        var sourceWeight = byte.MaxValue - targetWeight;
+        Parallel.For(0, from.Height, row =>
+        {
+            var start = row * from.Width * 4;
+            var end = start + from.Width * 4;
+            for (var index = start; index < end; index++)
+            {
+                destination[index] = (byte)(
+                    (from.Pixels[index] * sourceWeight +
+                     to.Pixels[index] * targetWeight +
+                     byte.MaxValue / 2) / byte.MaxValue);
+            }
+        });
+    }
+
     public void Dispose()
     {
         if (pinnedPixels.IsAllocated)

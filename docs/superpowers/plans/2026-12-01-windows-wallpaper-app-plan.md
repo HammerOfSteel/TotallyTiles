@@ -134,6 +134,9 @@ scene-composition parity remain unimplemented.
   clean supported Windows installation; do not assume optional OS codec
   extensions exist.
 - [ ] Implement image metadata/aspect-ratio extraction and bounded decoding.
+- [x] Decode preview photos with a 1600-pixel longest-edge bound while
+  preserving their aspect ratios; log and skip photos unsupported by the
+  current Windows codecs.
 - [ ] Implement collection model, stable IDs, active collection, missing-folder
   and unreadable-folder state.
 - [x] Watch the active folder for additions, removals, and renames. Debounce
@@ -144,9 +147,11 @@ scene-composition parity remain unimplemented.
 **Progress:** Recursive file discovery, a thread-safe image pool, and a
 debounced `FileSystemWatcher` are implemented. The scanner recognizes the five
 required extensions and reports missing/unreadable collection paths rather
-than treating them as empty. Twenty-eight .NET tests pass across the engine.
-Image decoding/metadata, watcher overflow recovery validation, and collection
-switching remain open.
+than treating them as empty. The WPF preview now decodes selected photos,
+limits their longest edge to 1600 pixels while preserving aspect ratio, and
+logs/skips files the installed Windows codecs cannot decode. Decoder coverage
+on clean Windows installs, watcher overflow recovery validation, and
+collection switching remain open.
 
 ### Task 5: Implement central scheduling and lifecycle
 
@@ -159,8 +164,8 @@ switching remain open.
   requiring an app restart.
 - [x] Port deterministic-input Vintage Prints scene composition, including
   print placement and focal/camera motion ranges.
-- [ ] Implement Vintage Prints scene scheduling and ensure one generated scene
-  is pushed to every monitor.
+- [x] Implement preview scene scheduling and a 1.5-second whole-scene
+  crossfade, sharing each generated scene across monitor surfaces.
 - [ ] Unit-test timing bounds, empty/single-item pools, preload failures,
   pauses, mode changes, and stop/restart behavior.
 
@@ -169,7 +174,9 @@ before swapping, applies initial stagger and randomized timing, and prevents a
 late preload completion from swapping after stop. Vintage Prints scene
 composition now matches the Swift asset selection, placement, and motion
 ranges, with deterministic random inputs for tests. Thirty-three .NET tests
-pass; pause/resume and multi-monitor scene synchronization remain outstanding.
+pass. The desktop preview now regenerates a mirrored Vintage Prints scene every
+15 seconds and crossfades the whole scene over 1.5 seconds; pause/resume,
+focal/camera motion, and multi-monitor validation remain outstanding.
 
 ## Phase 3: Windows Background Renderer
 
@@ -199,19 +206,34 @@ pass; pause/resume and multi-monitor scene synchronization remain outstanding.
   whole-grid fade when layout changes.
 - [ ] Implement Crossfade, Slide, Ken Burns idle animation, and Blur-Dissolve;
   verify pause/resume and cleanup when styles change.
-- [ ] Implement Vintage Prints borders, grayscale background prints, focal
-  color print, zoom/rotation, whole-scene crossfade, and scene regeneration.
+- [x] Implement preview photo borders, grayscale background prints, a focal
+  color print, scene regeneration, and a whole-scene crossfade.
+- [ ] Implement the focal-print and whole-scene zoom/rotation animations.
 - [ ] Mirror identical rendered state and animation timing across monitors.
 - [ ] Test one monitor and mixed-DPI multi-monitor setups, including 4K load and
   memory behavior.
+
+**Preview progress:** The WPF/GDI prototype now renders real photos as white
+paper prints, grayscale backgrounds, and one color focal print. The user
+confirmed the appearance and scene crossfade on this Windows machine. First
+run saves the Windows Pictures known folder and Vintage Prints defaults to the
+versioned settings file. A self-contained x64 single-file preview publish
+profile is available; no-argument launches stay active until `Alt+F12`.
+Photo formats requiring optional Windows codecs and full-resolution
+multi-monitor performance remain unvalidated.
+
+Publish or refresh the local preview with:
+
+```powershell
+dotnet publish Windows\WallpaperHostSpike\WallpaperHostSpike.csproj -p:PublishProfile=win-x64 -o <install-directory>
+```
 
 ## Phase 4: Settings and User Experience
 
 ### Task 8: Persist and validate settings
 
 - [x] Implement the versioned JSON settings store with atomic writes and
-  validation; the Windows app still needs to connect it to the local app-data
-  path.
+  validation; connect it to the local app-data path for first-run defaults.
 - [ ] Persist collections/paths, active collection, layout and Auto-Masonry
   settings, mode, transition, timing, Vintage Prints duration, power options,
   and launch-at-login preference.
@@ -222,6 +244,11 @@ pass; pause/resume and multi-monitor scene synchronization remain outstanding.
   be used on Windows.
 - [ ] Test defaults, round trips, schema upgrades, invalid values, and I/O
   failures.
+
+**Progress:** The preview loads and saves first-run settings under the user's
+local app-data directory, defaulting to the Pictures known folder and Vintage
+Prints with a 15-second scene duration. The settings editor, applying later
+changes, migrations, and recovery UX remain open.
 
 ### Task 9: Implement settings UI and live preview
 

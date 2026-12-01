@@ -16,6 +16,7 @@ public sealed class SettingsStoreTests : IDisposable
         var store = new SettingsStore(FilePath);
 
         Assert.Equal(PersistedSettings.Default, store.Settings);
+        Assert.Equal(TotallyTiles.Engine.WallpaperMode.VintagePrints, store.Settings.WallpaperMode);
     }
 
     [Fact]

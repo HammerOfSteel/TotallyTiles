@@ -89,6 +89,10 @@ cross-platform rewrite of the shipping macOS app.
 - **Process model:** A per-user-session app, started on login only when the user
   enables that setting. Do not install a service or request administrator
   privileges.
+- **Preview packaging:** Provide a self-contained Windows x64 single-file
+  preview executable that does not require the user to install the .NET
+  runtime. A normal preview launch remains active until the user presses
+  `Alt+F12`; an optional duration argument supports bounded manual tests.
 
 ## Feature Requirements
 
@@ -129,8 +133,9 @@ cross-platform rewrite of the shipping macOS app.
 
 - Preserve the separate full-screen wallpaper mode; it is not a Masonry Grid
   transition style.
-- Render 5–8 scattered tilted prints with white borders and desaturated
-  backgrounds, plus a full-color focal print that slowly zooms and rotates.
+- Render 10–16 scattered tilted background prints with white borders and
+  desaturated photos, plus one full-color focal print that slowly zooms and
+  rotates.
 - Periodically compose a fresh scene and crossfade the whole scene. Preserve
   the configurable scene duration (5–60 seconds; default 15 seconds), random
   placement, and duplicate-avoidance behavior when enough photos exist.
@@ -148,6 +153,9 @@ cross-platform rewrite of the shipping macOS app.
   immediately without requiring a restart.
 - Preserve Masonry Grid and Vintage Prints as distinct modes. Controls that do
   not apply to the selected mode must be clearly disabled or explained.
+- On first run, default to the Windows Pictures known folder as the active
+  collection, Vintage Prints mode, a 15-second scene duration, and no
+  launch-at-login.
 
 ### Power, visibility, and display changes
 

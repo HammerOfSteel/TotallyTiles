@@ -43,12 +43,22 @@ internal sealed class NativeDesktopSurfaceHost : IDisposable
 
     private static readonly WindowProcedureDelegate WindowProcedure = WindowProcedureCallback;
     private static readonly Dictionary<IntPtr, WpfSurfaceBitmap> SurfaceBitmaps = [];
+    private static readonly Dictionary<IntPtr, SurfaceTransition> SurfaceTransitions = [];
     private static bool classRegistered;
+
+    private sealed class SurfaceTransition(WpfSurfaceBitmap from, WpfSurfaceBitmap to)
+    {
+        public WpfSurfaceBitmap From { get; } = from;
+
+        public WpfSurfaceBitmap To { get; } = to;
+
+        public WpfSurfaceBitmap? Blended { get; set; }
+    }
 
     private readonly DesktopHostTarget desktopHost;
     private readonly IReadOnlyList<DesktopRect> monitors;
     private readonly bool inspectionMode;
-    private readonly bool renderWpfBitmap;
+    private Func<int, int, WpfSurfaceBitmap>? bitmapRenderer;
     private readonly List<IntPtr> windows = [];
     private readonly HashSet<IntPtr> hotkeyWindows = [];
 
@@ -56,12 +66,12 @@ internal sealed class NativeDesktopSurfaceHost : IDisposable
         DesktopHostTarget desktopHost,
         IReadOnlyList<DesktopRect> monitors,
         bool inspectionMode,
-        bool renderWpfBitmap = false)
+        Func<int, int, WpfSurfaceBitmap>? bitmapRenderer = null)
     {
         this.desktopHost = desktopHost;
         this.monitors = monitors;
         this.inspectionMode = inspectionMode;
-        this.renderWpfBitmap = renderWpfBitmap;
+        this.bitmapRenderer = bitmapRenderer;
     }
 
     public void Start()
@@ -80,9 +90,206 @@ internal sealed class NativeDesktopSurfaceHost : IDisposable
         }
     }
 
+    public void BeginCrossfade(Func<int, int, WpfSurfaceBitmap> renderer)
+    {
+        ArgumentNullException.ThrowIfNull(renderer);
+        if (windows.Count == 0)
+        {
+            throw new InvalidOperationException("The desktop surfaces have not been started.");
+        }
+
+        CompleteCrossfade();
+        var replacements = new List<(IntPtr Window, WpfSurfaceBitmap Bitmap)>(windows.Count);
+        try
+        {
+            foreach (var window in windows)
+            {
+                if (!SurfaceBitmaps.ContainsKey(window))
+                {
+                    throw new InvalidOperationException("A desktop surface has no bitmap to transition from.");
+                }
+
+                if (!GetClientRect(window, out var bounds))
+                {
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not read the desktop surface size.");
+                }
+
+                var width = bounds.Right - bounds.Left;
+                var height = bounds.Bottom - bounds.Top;
+                if (width <= 0 || height <= 0)
+                {
+                    throw new InvalidOperationException("A desktop surface has invalid render dimensions.");
+                }
+
+                replacements.Add((window, renderer(width, height)));
+            }
+        }
+        catch
+        {
+            foreach (var replacement in replacements)
+            {
+                replacement.Bitmap.Dispose();
+            }
+
+            throw;
+        }
+
+        foreach (var replacement in replacements)
+        {
+            SurfaceTransitions.Add(
+                replacement.Window,
+                new SurfaceTransition(SurfaceBitmaps[replacement.Window], replacement.Bitmap));
+        }
+
+        bitmapRenderer = renderer;
+    }
+
+    public void SetCrossfadeProgress(double progress)
+    {
+        if (!double.IsFinite(progress) || progress is < 0 or > 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(progress), "Crossfade progress must be between zero and one.");
+        }
+
+        if (SurfaceTransitions.Count == 0)
+        {
+            throw new InvalidOperationException("No desktop-surface crossfade is active.");
+        }
+
+        var newBlendedBitmaps = new Dictionary<IntPtr, WpfSurfaceBitmap>();
+        if (progress < 1)
+        {
+            try
+            {
+                foreach (var window in windows)
+                {
+                    var transition = SurfaceTransitions[window];
+                    if (transition.Blended is null)
+                    {
+                        newBlendedBitmaps.Add(
+                            window,
+                            new WpfSurfaceBitmap(
+                                transition.From.Width,
+                                transition.From.Height,
+                                new byte[transition.From.Pixels.Length]));
+                    }
+                }
+            }
+            catch
+            {
+                foreach (var blended in newBlendedBitmaps.Values)
+                {
+                    blended.Dispose();
+                }
+
+                throw;
+            }
+
+            try
+            {
+                foreach (var window in windows)
+                {
+                    var transition = SurfaceTransitions[window];
+                    var blended = transition.Blended ?? newBlendedBitmaps[window];
+                    WpfSurfaceBitmap.BlendInto(
+                        transition.From,
+                        transition.To,
+                        progress,
+                        blended.Pixels);
+                }
+            }
+            catch
+            {
+                foreach (var blended in newBlendedBitmaps.Values)
+                {
+                    blended.Dispose();
+                }
+
+                throw;
+            }
+        }
+
+        foreach (var window in windows)
+        {
+            var transition = SurfaceTransitions[window];
+            var previousBitmap = SurfaceBitmaps[window];
+            if (progress >= 1)
+            {
+                SurfaceBitmaps[window] = transition.To;
+                if (!ReferenceEquals(previousBitmap, transition.From) &&
+                    !ReferenceEquals(previousBitmap, transition.To) &&
+                    !ReferenceEquals(previousBitmap, transition.Blended))
+                {
+                    previousBitmap.Dispose();
+                }
+
+                transition.From.Dispose();
+                transition.Blended?.Dispose();
+            }
+            else
+            {
+                if (transition.Blended is null)
+                {
+                    transition.Blended = newBlendedBitmaps[window];
+                }
+
+                SurfaceBitmaps[window] = transition.Blended
+                    ?? throw new InvalidOperationException("The crossfade frame was not created.");
+                if (!ReferenceEquals(previousBitmap, transition.From) &&
+                    !ReferenceEquals(previousBitmap, transition.Blended))
+                {
+                    previousBitmap.Dispose();
+                }
+            }
+        }
+
+        if (progress >= 1)
+        {
+            SurfaceTransitions.Clear();
+        }
+
+        foreach (var window in windows)
+        {
+            if (!InvalidateRect(window, IntPtr.Zero, erase: false))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not refresh a desktop surface.");
+            }
+        }
+    }
+
+    private void CompleteCrossfade()
+    {
+        foreach (var window in windows)
+        {
+            if (!SurfaceTransitions.TryGetValue(window, out var transition))
+            {
+                continue;
+            }
+
+            var currentBitmap = SurfaceBitmaps[window];
+            SurfaceBitmaps[window] = transition.To;
+            if (!ReferenceEquals(currentBitmap, transition.From) &&
+                !ReferenceEquals(currentBitmap, transition.To) &&
+                !ReferenceEquals(currentBitmap, transition.Blended))
+            {
+                currentBitmap.Dispose();
+            }
+
+            transition.From.Dispose();
+            transition.Blended?.Dispose();
+
+            if (!InvalidateRect(window, IntPtr.Zero, erase: false))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not complete a desktop-surface crossfade.");
+            }
+        }
+
+        SurfaceTransitions.Clear();
+    }
+
     public void StartOffscreenRenderVerification()
     {
-        if (!renderWpfBitmap)
+        if (bitmapRenderer is null)
         {
             throw new InvalidOperationException("WPF bitmap rendering is not enabled for this host.");
         }
@@ -93,16 +300,39 @@ internal sealed class NativeDesktopSurfaceHost : IDisposable
             -10000,
             -10000 + OffscreenVerificationSize,
             -10000 + OffscreenVerificationSize);
-        CreateSurface(offscreenBounds, show: true, verifyWpfBitmap: true);
+        CreateSurface(
+            offscreenBounds,
+            show: true,
+            renderer: bitmapRenderer,
+            verifyWpfBitmap: true);
     }
 
     public void Dispose()
     {
         foreach (var window in windows)
         {
-            if (SurfaceBitmaps.Remove(window, out var bitmap))
+            var hasCurrentBitmap = SurfaceBitmaps.Remove(window, out var bitmap);
+            if (hasCurrentBitmap)
             {
-                bitmap.Dispose();
+                bitmap?.Dispose();
+            }
+
+            if (SurfaceTransitions.Remove(window, out var transition))
+            {
+                if (!ReferenceEquals(bitmap, transition.From))
+                {
+                    transition.From.Dispose();
+                }
+
+                if (!ReferenceEquals(bitmap, transition.To))
+                {
+                    transition.To.Dispose();
+                }
+
+                if (!ReferenceEquals(bitmap, transition.Blended))
+                {
+                    transition.Blended?.Dispose();
+                }
             }
 
             if (hotkeyWindows.Contains(window))
@@ -154,7 +384,11 @@ internal sealed class NativeDesktopSurfaceHost : IDisposable
         classRegistered = true;
     }
 
-    private void CreateSurface(DesktopRect bounds, bool show, bool verifyWpfBitmap = false)
+    private void CreateSurface(
+        DesktopRect bounds,
+        bool show,
+        Func<int, int, WpfSurfaceBitmap>? renderer = null,
+        bool verifyWpfBitmap = false)
     {
         var instance = GetModuleHandle(null);
         var window = CreateWindowEx(
@@ -176,9 +410,10 @@ internal sealed class NativeDesktopSurfaceHost : IDisposable
         }
 
         windows.Add(window);
-        if (renderWpfBitmap)
+        var activeRenderer = renderer ?? bitmapRenderer;
+        if (activeRenderer is not null)
         {
-            SurfaceBitmaps.Add(window, WpfBitmapRenderer.Render(bounds.Width, bounds.Height));
+            SurfaceBitmaps.Add(window, activeRenderer(bounds.Width, bounds.Height));
         }
 
         if (!SetLayeredWindowAttributes(window, 0, 255, LwaAlpha))
